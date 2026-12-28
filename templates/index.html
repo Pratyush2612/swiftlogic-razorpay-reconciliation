@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Razorpay Reconciliation Bot • SwiftLogic AI</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root {
+            --primary: #0d6efd;
+            --success: #198754;
+            --warning: #ffc107;
+            --danger: #dc3545;
+        }
+        body {
+            background: linear-gradient(135deg, #f5f7fa 0%, #e4edf5 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        }
+        .navbar-brand { font-weight: 700; letter-spacing: -0.5px; }
+        .stat-card {
+            border: none;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .stat-card:hover { transform: translateY(-4px); box-shadow: 0 8px 30px rgba(0,0,0,0.1); }
+        .stat-number { font-size: 2.4rem; font-weight: 700; }
+        .badge-mode { font-size: 0.85rem; padding: 0.45rem 0.8rem; }
+        .table-card {
+            border: none;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+            overflow: hidden;
+        }
+        .btn-primary { border-radius: 10px; padding: 0.6rem 1.2rem; font-weight: 600; }
+        .result-box { border-radius: 12px; }
+        footer { color: #6c757d; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg bg-white shadow-sm">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="bi bi-shield-check text-primary"></i> Razorpay Reconciliation Bot
+            </a>
+            <div class="d-flex align-items-center gap-2 ms-auto">
+                <span class="badge {% if demo_mode %}bg-warning text-dark{% else %}bg-success{% endif %} badge-mode">
+                    {% if demo_mode %}
+                        <i class="bi bi-exclamation-triangle"></i> Demo Mode
+                    {% else %}
+                        <i class="bi bi-check-circle"></i> Live Mode
+                    {% endif %}
+                </span>
+                {% if user_email %}
+                <span class="text-muted small d-none d-md-inline">{{ user_email }}</span>
+                <a href="/logout" class="btn btn-sm btn-outline-secondary">
+                    <i class="bi bi-box-arrow-right"></i> Logout
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+
+    <div class="container py-5">
+        <div class="row g-4 mb-5">
+            <div class="col-md-3">
+                <div class="card stat-card h-100 text-center p-4">
+                    <div class="text-muted small">Orders</div>
+                    <div class="stat-number text-primary">{{ orders_count }}</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card h-100 text-center p-4">
+                    <div class="text-muted small">Payments</div>
+                    <div class="stat-number text-success">{{ payments_count }}</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card h-100 text-center p-4">
+                    <div class="text-muted small">Last Matched</div>
+                    <div class="stat-number text-info">{% if recons %}{{ recons[0].matched }}{% else %}0{% endif %}</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card h-100 text-center p-4">
+                    <div class="text-muted small">Last Mismatches</div>
+                    <div class="stat-number text-warning">{% if recons %}{{ recons[0].mismatches }}{% else %}0{% endif %}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card table-card mb-4">
+            <div class="card-header bg-white border-0 pt-4 px-4">
+                <h5 class="mb-0">Actions</h5>
+            </div>
+            <div class="card-body px-4 pb-4">
+                <form class="row g-3" onsubmit="return false;">
+                    <div class="col-md-4">
+                        <input type="date" id="targetDate" class="form-control" />
+                    </div>
+                    <div class="col-md-8 d-flex gap-2">
+                        <button class="btn btn-primary" onclick="doSync()"><i class="bi bi-arrow-repeat"></i> Sync Razorpay</button>
+                        <button class="btn btn-success" onclick="doReconcile()"><i class="bi bi-check2-circle"></i> Run Reconciliation</button>
+                    </div>
+                </form>
+                <div id="result" class="mt-3"></div>
+            </div>
+        </div>
+
+        <div class="card table-card">
+            <div class="card-header bg-white border-0 pt-4 px-4 d-flex justify-content-between">
+                <h5 class="mb-0">Recent Runs</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Run Time</th>
+                            <th>Target Date</th>
+                            <th>Matched</th>
+                            <th>Mismatches</th>
+                            <th>Amount Diff</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in recons %}
+                        <tr>
+                            <td>{{ r.run_date.strftime('%d %b %Y, %H:%M') }}</td>
+                            <td><span class="badge bg-light text-dark border">{{ r.target_date }}</span></td>
+                            <td><span class="badge bg-success">{{ r.matched }}</span></td>
+                            <td><span class="badge bg-warning text-dark">{{ r.mismatches }}</span></td>
+                            <td class="fw-medium">₹{{ "%.2f"|format(r.amount_diff or 0) }}</td>
+                            <td class="text-end">
+                                {% if r.excel_path %}
+                                <a href="/download/{{ r.id }}" class="btn btn-sm btn-outline-primary me-1">
+                                    <i class="bi bi-file-earmark-excel"></i> Excel
+                                </a>
+                                {% endif %}
+                                <button class="btn btn-sm btn-outline-success" onclick="sendEmail({{ r.id }})">
+                                    <i class="bi bi-envelope"></i> Email
+                                </button>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="6" class="text-center text-muted py-5">
+                                <i class="bi bi-inbox" style="font-size: 2rem;"></i>
+                                <div class="mt-2">No reconciliation runs yet. Click <strong>Run Reconciliation</strong> above.</div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <footer class="text-center mt-5">
+            SwiftLogic AI • Razorpay Reconciliation Bot • Built for daily settlement matching
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        async function doSync() {
+            const res = await fetch('/api/sync', { method: 'POST' });
+            const data = await res.json();
+            document.getElementById('result').innerHTML = `<div class="alert alert-info result-box">${JSON.stringify(data)}</div>`;
+            setTimeout(() => location.reload(), 1500);
+        }
+        async function doReconcile() {
+            const date = document.getElementById('targetDate').value;
+            const fd = new FormData();
+            if (date) fd.append('target_date', date);
+            const res = await fetch('/api/reconcile', { method: 'POST', body: fd });
+            const data = await res.json();
+            document.getElementById('result').innerHTML = `<div class="alert alert-success result-box">${JSON.stringify(data)}</div>`;
+            setTimeout(() => location.reload(), 1500);
+        }
+        async function sendEmail(id) {
+            const email = prompt('Send summary to email:');
+            if (!email) return;
+            const fd = new FormData();
+            fd.append('recon_id', id);
+            fd.append('to_email', email);
+            const res = await fetch('/api/email', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data.status === 'sent' || data.status === 'demo_logged') {
+                alert('Email sent successfully!');
+            } else {
+                alert(data.message || 'Failed to send email');
+            }
+        }
+    </script>
+</body>
+</html>
